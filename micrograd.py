@@ -208,3 +208,38 @@ print(f"  x1.grad={x1.grad:.4f}  (expected ~ -1.5)")
 print(f"  x2.grad={x2.grad:.4f}  (expected ~  0.5)")
 print(f"  w1.grad={w1.grad:.4f}  (expected ~  1.0)")
 print(f"  w2.grad={w2.grad:.4f}  (expected ~  0.0)")
+
+
+# --- Training loop with vanilla SGD ---
+
+# XOR-like toy dataset
+xs = [
+    [2.0,  3.0, -1.0],
+    [3.0, -1.0,  0.5],
+    [0.5,  1.0,  1.0],
+    [1.0,  1.0, -1.0],
+]
+ys = [1.0, -1.0, -1.0, 1.0]
+
+random.seed(42)
+model = MLP(3, [4, 4, 1])
+
+print(f"\nModel: {model}")
+print(f"Parameters: {len(model.parameters())}")
+
+lr = 0.05
+for step in range(20):
+    # forward
+    ypred = [model(x) for x in xs]
+    loss = sum((yp - ygt)**2 for yp, ygt in zip(ypred, ys))
+
+    # backward
+    model.zero_grad()
+    loss.backward()
+
+    # SGD update
+    for p in model.parameters():
+        p.data -= lr * p.grad
+
+    if step % 5 == 0 or step == 19:
+        print(f"  step {step:02d}  loss={loss.data:.6f}")
