@@ -1,9 +1,14 @@
+import math
+from graphviz import Digraph
+
+
 class Value:
-    """Stores a single scalar value."""
+    """Stores a single scalar value and its gradient."""
 
     def __init__(self, data, _children=(), _op='', label=''):
         self.data = data
         self.grad = 0.0
+        self._backward = lambda: None
         self._prev = set(_children)
         self._op = _op
         self.label = label
@@ -14,35 +19,84 @@ class Value:
     def __add__(self, other):
         other = other if isinstance(other, Value) else Value(other)
         out = Value(self.data + other.data, (self, other), '+')
+
+        def _backward():
+            self.grad += 1.0 * out.grad
+            other.grad += 1.0 * out.grad
+        out._backward = _backward
         return out
 
     def __mul__(self, other):
         other = other if isinstance(other, Value) else Value(other)
         out = Value(self.data * other.data, (self, other), '*')
+
+        def _backward():
+            self.grad += other.data * out.grad
+            other.grad += self.data * out.grad
+        out._backward = _backward
         return out
 
     def __pow__(self, other):
         assert isinstance(other, (int, float))
         out = Value(self.data ** other, (self,), f'**{other}')
+
+        def _backward():
+            self.grad += other * (self.data ** (other - 1)) * out.grad
+        out._backward = _backward
         return out
 
-    def __rmul__(self, other):
-        return self * other
+    def tanh(self):
+        x = self.data
+        t = (math.exp(2*x) - 1) / (math.exp(2*x) + 1)
+        out = Value(t, (self,), 'tanh')
 
-    def __radd__(self, other):
-        return self + other
+        def _backward():
+            self.grad += (1 - t**2) * out.grad
+        out._backward = _backward
+        return out
 
-    def __neg__(self):
-        return self * -1
+    def exp(self):
+        x = self.data
+        out = Value(math.exp(x), (self,), 'exp')
 
-    def __sub__(self, other):
-        return self + (-other)
+        def _backward():
+            self.grad += out.data * out.grad
+        out._backward = _backward
+        return out
 
-    def __truediv__(self, other):
-        return self * other**-1
+    def relu(self):
+        out = Value(0 if self.data < 0 else self.data, (self,), 'ReLU')
+
+        def _backward():
+            self.grad += (out.data > 0) * out.grad
+        out._backward = _backward
+        return out
+
+    def backward(self):
+        topo = []
+        visited = set()
+        def build_topo(v):
+            if v not in visited:
+                visited.add(v)
+                for child in v._prev:
+                    build_topo(child)
+                topo.append(v)
+        build_topo(self)
+
+        self.grad = 1.0
+        for node in reversed(topo):
+            node._backward()
+
+    def __rmul__(self, other): return self * other
+    def __radd__(self, other): return self + other
+    def __neg__(self): return self * -1
+    def __sub__(self, other): return self + (-other)
+    def __rsub__(self, other): return other + (-self)
+    def __truediv__(self, other): return self * other**-1
+    def __rtruediv__(self, other): return other * self**-1
 
 
-from graphviz import Digraph
+# --- Visualization helpers ---
 
 def trace(root):
     nodes, edges = set(), set()
@@ -69,34 +123,23 @@ def draw_dot(root):
     return dot
 
 
-# --- Demo ---
-a = Value(2.0, label='a')
-b = Value(-3.0, label='b')
-c = Value(10.0, label='c')
-e = a * b; e.label = 'e'
-d = e + c; d.label = 'd'
-f = Value(-2.0, label='f')
-L = d * f; L.label = 'L'
+# --- Demo: neuron-like expression with tanh ---
+x1 = Value(2.0, label='x1')
+x2 = Value(0.0, label='x2')
+w1 = Value(-3.0, label='w1')
+w2 = Value(1.0, label='w2')
+b  = Value(6.8813735870195432, label='b')
 
-print(L)
-print(f"a={a.data}, b={b.data}, c={c.data}, e={e.data}, d={d.data}, f={f.data}, L={L.data}")
+x1w1 = x1 * w1; x1w1.label = 'x1*w1'
+x2w2 = x2 * w2; x2w2.label = 'x2*w2'
+x1w1x2w2 = x1w1 + x2w2; x1w1x2w2.label = 'x1w1 + x2w2'
+n = x1w1x2w2 + b; n.label = 'n'
+o = n.tanh(); o.label = 'o'
 
-# --- Manual backpropagation ---
-# dL/dL = 1
-L.grad = 1.0
-# L = d * f  =>  dL/dd = f,  dL/df = d
-f.grad = d.data       # dL/df = d
-d.grad = f.data       # dL/dd = f
-# d = e + c  =>  dL/de = dL/dd * 1,  dL/dc = dL/dd * 1
-e.grad = d.grad
-c.grad = d.grad
-# e = a * b  =>  dL/da = dL/de * b,  dL/db = dL/de * a
-a.grad = b.data * e.grad
-b.grad = a.data * e.grad
+o.backward()
 
-print(f"\nManual gradients:")
-print(f"  a.grad={a.grad}, b.grad={b.grad}, c.grad={c.grad}")
-print(f"  e.grad={e.grad}, d.grad={d.grad}, f.grad={f.grad}")
-
-dot = draw_dot(L)
-print("\nGraph rendered — call dot.render('graph') to save SVG.")
+print("After backward():")
+print(f"  x1.grad={x1.grad:.4f}  (expected ~ -1.5)")
+print(f"  x2.grad={x2.grad:.4f}  (expected ~  0.5)")
+print(f"  w1.grad={w1.grad:.4f}  (expected ~  1.0)")
+print(f"  w2.grad={w2.grad:.4f}  (expected ~  0.0)")
