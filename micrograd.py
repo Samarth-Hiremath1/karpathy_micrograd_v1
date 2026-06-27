@@ -80,5 +80,23 @@ L = d * f; L.label = 'L'
 
 print(L)
 print(f"a={a.data}, b={b.data}, c={c.data}, e={e.data}, d={d.data}, f={f.data}, L={L.data}")
+
+# --- Manual backpropagation ---
+# dL/dL = 1
+L.grad = 1.0
+# L = d * f  =>  dL/dd = f,  dL/df = d
+f.grad = d.data       # dL/df = d
+d.grad = f.data       # dL/dd = f
+# d = e + c  =>  dL/de = dL/dd * 1,  dL/dc = dL/dd * 1
+e.grad = d.grad
+c.grad = d.grad
+# e = a * b  =>  dL/da = dL/de * b,  dL/db = dL/de * a
+a.grad = b.data * e.grad
+b.grad = a.data * e.grad
+
+print(f"\nManual gradients:")
+print(f"  a.grad={a.grad}, b.grad={b.grad}, c.grad={c.grad}")
+print(f"  e.grad={e.grad}, d.grad={d.grad}, f.grad={f.grad}")
+
 dot = draw_dot(L)
-print("Graph rendered — call dot.render('graph') to save SVG.")
+print("\nGraph rendered — call dot.render('graph') to save SVG.")
