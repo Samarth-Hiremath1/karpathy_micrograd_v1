@@ -188,6 +188,43 @@ class MLP(Module):
         return f"MLP([{', '.join(str(l) for l in self.layers)}])"
 
 
+class Adam:
+    """My own addition: Adam optimizer on top of the Value engine.
+
+    Vanilla SGD treats every parameter the same regardless of how its
+    gradient has behaved historically. Adam tracks a running mean (m) and
+    running variance (v) of each parameter's gradient, then uses them to
+    give each parameter its own adaptive step size — small, noisy gradients
+    get boosted; large, erratic ones get dampened.
+    """
+
+    def __init__(self, params, lr=0.01, beta1=0.9, beta2=0.999, eps=1e-8):
+        self.params = list(params)
+        self.lr = lr
+        self.beta1 = beta1
+        self.beta2 = beta2
+        self.eps = eps
+        self.m = [0.0 for _ in self.params]
+        self.v = [0.0 for _ in self.params]
+        self.t = 0
+
+    def step(self):
+        self.t += 1
+        for i, p in enumerate(self.params):
+            g = p.grad
+            self.m[i] = self.beta1 * self.m[i] + (1 - self.beta1) * g
+            self.v[i] = self.beta2 * self.v[i] + (1 - self.beta2) * g * g
+
+            m_hat = self.m[i] / (1 - self.beta1 ** self.t)
+            v_hat = self.v[i] / (1 - self.beta2 ** self.t)
+
+            p.data -= self.lr * m_hat / (math.sqrt(v_hat) + self.eps)
+
+    def zero_grad(self):
+        for p in self.params:
+            p.grad = 0.0
+
+
 # --- Demo: neuron-like expression with tanh ---
 x1 = Value(2.0, label='x1')
 x2 = Value(0.0, label='x2')
@@ -240,6 +277,25 @@ for step in range(20):
     # SGD update
     for p in model.parameters():
         p.data -= lr * p.grad
+
+    if step % 5 == 0 or step == 19:
+        print(f"  step {step:02d}  loss={loss.data:.6f}")
+
+
+# --- Same dataset, trained with Adam instead of vanilla SGD ---
+
+random.seed(42)
+model2 = MLP(3, [4, 4, 1])
+optimizer = Adam(model2.parameters(), lr=0.05)
+
+print(f"\nRetraining with Adam optimizer:")
+for step in range(20):
+    ypred = [model2(x) for x in xs]
+    loss = sum((yp - ygt)**2 for yp, ygt in zip(ypred, ys))
+
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()
 
     if step % 5 == 0 or step == 19:
         print(f"  step {step:02d}  loss={loss.data:.6f}")
